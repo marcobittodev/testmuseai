@@ -1,0 +1,52 @@
+name: Build APK
+
+# Builds a debug APK you can sideload on a Fire TV Stick / Android TV,
+# without installing Flutter or the Android SDK locally.
+# Runs on every push to main, manually from the Actions tab, or on a
+# version tag like v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # needed to attach the APK to a Release on tags
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate placeholder images
+        run: python3 tool/generate_placeholder_images.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      # The Gradle wrapper jar/script are not committed; regenerate them.
+      - run: flutter create --platforms=android .
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knight-tv-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+      # On a version tag, also attach the APK to a GitHub Release so it can
+      # be downloaded directly on the Fire TV Stick (e.g. with the
+      # Downloader app) with no computer or ADB involved. Direct download
+      # without login requires the repository to be public.
+      - name: Attach APK to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/app/outputs/flutter-apk/app-debug.apk
+          fail_on_unmatched_files: true
